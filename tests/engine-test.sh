@@ -3718,6 +3718,7 @@ def external_model_tests():
 
   class FakeRuntime(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    details = {}
     key, status, requests, extra, listed, chat = "", 200, [], [], False, 400
     def log_message(self, *args):
       pass
@@ -3732,7 +3733,7 @@ def external_model_tests():
       if FakeRuntime.key and self.headers.get("Authorization") != f"Bearer {FakeRuntime.key}" and not (FakeRuntime.listed and self.path == "/v1/models"):
         return self._reply(401, {})
       if self.path == "/v1/models":
-        return self._reply(FakeRuntime.status, {"data": [{"id": "Org/Chat-Model", "owned_by": "vllm", "max_model_len": 65536}, {"id": "Org/bge-embedding"}, {"id": "sentence-transformer-mini"}, {"id": 7}, "x"] + FakeRuntime.extra})
+        return self._reply(FakeRuntime.status, {"data": [{"id": "Org/Chat-Model", "owned_by": "vllm", "max_model_len": 65536, **FakeRuntime.details}, {"id": "Org/bge-embedding"}, {"id": "sentence-transformer-mini"}, {"id": 7}, "x"] + FakeRuntime.extra})
       if body == b"[":
         return self._reply(FakeRuntime.chat, {})
       FakeRuntime.requests.append((self.path, dict(self.headers), json.loads(body or b"null")))
@@ -3810,6 +3811,18 @@ def external_model_tests():
   a.save_shares([rid])
   listed = a.clean_listing(a.shared_listing(record, cat, profile, "me.tail.ts.net"), "me.tail.ts.net")["models"][0]
   check("a paired machine reads its listing as it reads a recipe's", listed["recipe"] == rid and listed["unit"] == "active" and listed["ctx"] == 65536 and listed["vendor"] == "vllm" and listed["kind"] == "text")
+  with patch.object(a, "local_proxy_state", return_value=(False, "Port taken")):
+    blocked = a.write_status(cat, profile, publish=False)
+    shared = a.shared_listing(blocked, cat, profile, "me.tail.ts.net")["models"][0]
+    check("a busy local port leaves the model running for peers alone", blocked["models"][rid]["unit"] == "inactive" and shared["unit"] == "active")
+  a.write_status(cat, profile, publish=False)
+  FakeRuntime.details = {"input_types": ["image"], "capabilities": {"limits": {"max_output_tokens": 2048}}, "reasoning": {"supported_efforts": ["low"]}}
+  with patch.object(a, "publish_shares") as publish, patch.object(a, "sync_pi_extension") as sync:
+    a.cmd_discover(["--write"])
+    check("changed capabilities alone refresh the listing and pi", publish.called and sync.called)
+    shared = a.shared_listing(publish.call_args.args[0], cat, profile, "me.tail.ts.net")["models"][0]
+    check("peers see the new capabilities", shared["input"] == ["text", "image"] and shared["max_tokens"] == 2048 and shared["reasoning_efforts"] == ["low"])
+  FakeRuntime.details = {}
 
   # Its server goes, and one like it turns up elsewhere: that one is only offered.
   moved = serve_external(FakeRuntime)

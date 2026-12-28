@@ -7876,11 +7876,15 @@ def external_rows():
   ram = round(gib(meminfo().get("MemTotal", 0)), 1) if records else 0
   # Many may be one server's: it's connected to once.
   places = {(record["host"], record["port"]) for rid, record in records.items() if rid in up}
-  there = {place for place in places if answers_at(*place)} if places and local_proxy_state()[0] else set()
+  there = {place for place in places if answers_at(*place)}
+  local_ready = bool(places) and local_proxy_state()[0]
   rows = {}
   for rid, record in records.items():
-    running = rid in up and (record["host"], record["port"]) in there
+    server_up = rid in up and (record["host"], record["port"]) in there
+    running = server_up and local_ready
     rows[rid] = {
+      "server_up": server_up,
+      "max_tokens": external_max_tokens(record), "input": record.get("input") or ["text"], "reasoning_efforts": record.get("reasoning_efforts"),
       "external": True, "error": "", "fits": True, "fit_reason": "", "shared": rid in shares, "recipe": rid, "kind": "text", "memory_kind": "ram", "edit": False,
       "name": record.get("name") or rid, "vendor": record["runtime"] if record.get("runtime") in RUNTIMES else "local",
       "runtime": record.get("runtime", GENERIC_RUNTIME), "runtime_name": runtime_name(record.get("runtime")), "source": record.get("source", "process"),
@@ -7894,11 +7898,11 @@ def external_rows():
 
 def external_listing(rid, row):
   """An added model as paired machines see it: a running or stopped model like any other."""
-  record = external_models().get(rid) or {}
   return {
-    **{field: row[field] for field in ("name", "vendor", "kind", "edit", "unit", "error", "fits", "since_ms", "expected_load_seconds", "expected_stop_seconds", "observed")},
-    "recipe": rid, "architecture": "", "ctx": external_ctx(record), "max_tokens": external_max_tokens(record), "input": record.get("input") or ["text"],
-    **({"reasoning_efforts": record["reasoning_efforts"]} if record.get("reasoning_efforts") else {}), "decode_tok_s": None, "prefill_tok_s": None,
+    **{field: row[field] for field in ("name", "vendor", "kind", "edit", "error", "fits", "since_ms", "expected_load_seconds", "expected_stop_seconds", "observed")},
+    "unit": "active" if row["server_up"] else "inactive",
+    "recipe": rid, "architecture": "", "ctx": external_ctx(row), "max_tokens": row["max_tokens"], "input": row["input"],
+    **({"reasoning_efforts": row["reasoning_efforts"]} if row.get("reasoning_efforts") else {}), "decode_tok_s": None, "prefill_tok_s": None,
   }
 
 
