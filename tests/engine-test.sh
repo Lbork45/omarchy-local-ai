@@ -3905,9 +3905,11 @@ def external_model_tests():
   with patch.object(a.sys, "stdin", io.StringIO("guarded\n")):
     raises("nor with one the chat hasn't let in yet", lambda: a.cmd_add([rid]), "doesn't answer")
   # Listing models isn't serving chats: some only take another API.
-  FakeRuntime.key, FakeRuntime.chat = "", 404
-  check("a server without a chat route isn't offered", a.discover()[0]["models"] == {})
-  raises("nor added by its address", lambda: a.cmd_add([a.server_url(servers[0])]), "doesn't take chat completions")
+  FakeRuntime.key = ""
+  for status in (404, 405, 501):
+    FakeRuntime.chat = status
+    check(f"a server without a chat route ({status}) isn't offered", a.discover()[0]["models"] == {})
+    raises(f"nor added by its address ({status})", lambda: a.cmd_add([a.server_url(servers[0])]), "doesn't take chat completions")
   FakeRuntime.key = "guarded"
   FakeRuntime.chat, FakeRuntime.extra = 400, [{"id": "Org/Second"}]
   a.discover()
