@@ -7661,7 +7661,8 @@ def served_models(server, listing, key=None, only=None, first=()):
     status, info = ask_server(server, "/server_info", key)
     if status in (404, 405):
       status, info = ask_server(server, "/get_server_info", key)
-    room = _dict(info).get("max_req_len") if status == 200 else None
+    # Before 1.0 it only told the longest prompt.
+    room = _count(_dict(info).get("max_req_len"), _dict(info).get("max_req_input_len")) if status == 200 else None
   models = []
   ends = time.monotonic() + 3 * PROBE_TIMEOUT
   if only is not None:

@@ -3828,8 +3828,8 @@ def external_model_tests():
   FakeRuntime.details = {}
 
   # SGLang lists the model's context, and takes no more than what its memory holds.
-  for told in ("/server_info", "/get_server_info"):
-    with patch.object(a, "ask_server", side_effect=lambda server, path, *rest, **kw: (200, {"max_req_len": 3562}) if path == told else (404, None)):
+  for told, limits in (("/server_info", {"max_req_input_len": 3556, "max_req_len": 3562}), ("/get_server_info", {"max_req_input_len": 3562})):
+    with patch.object(a, "ask_server", side_effect=lambda server, path, *rest, **kw: (200, limits) if path == told else (404, None)):
       check(f"SGLang's context is what it accepts ({told})", [row["ctx"] for row in a.served_models({**servers[0], "runtime": "sglang"}, [{"id": "Org/Chat-Model", "max_model_len": 16384}])] == [3562])
   asked = []
   with patch.object(a, "ask_server", side_effect=lambda server, path, *rest, **kw: asked.append(path) or (503, {"max_req_len": 9})):
