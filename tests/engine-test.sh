@@ -3854,6 +3854,9 @@ def external_model_tests():
     a.cmd_add([second])
   a.discover()
   check("another model of a server that has given its key is added with it", a.external_rows()[second]["unit"] == "active")
+  a.cmd_remove([second])
+  a.cmd_add([rid, "Org/Second"])
+  check("naming another model beside an added one's id adds that model", second in a.external_models())
   # The server changes its key: given again for one model, it's both models' key.
   FakeRuntime.key = "changed"
   raises("a rejected key says how to replace it", lambda: a.overlay_target(rid), f"omarchy models add {a.server_url(servers[0])} Org/Chat-Model")

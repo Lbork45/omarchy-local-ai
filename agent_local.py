@@ -8004,7 +8004,7 @@ def cmd_add(argv):
   # A server one of whose models is added has given its key already.
   key = external_keys(records).get((server["host"], server["port"], server["base"]))
   state, models = probe_server(server, key, args.model)
-  if args.server in records and state == "up" and models:
+  if args.server in records and args.model == records[args.server]["model"] and state == "up" and models:
     say(f"{args.server} is already added")
     return 0
   if state == "needs_key":
