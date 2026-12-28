@@ -20,11 +20,11 @@ Both Strix Halo (395+) and Gorgon Halo (495+) share the exact `gfx1151` ISA and 
 
 ### Image design (`images/tensorfold-hip/Containerfile`)
 
-- **Reproducible source build**: Pins Arch Linux base by `@sha256:` digest (shipping ROCm 10.2 in `extra`), official Zig `0.17.0` (`x86_64-linux`) by SHA-256, `ashhart/TensorFold` `v1.5.0` (`639320983c420aee853bdbc6d139e73675a6d1f4`), `mlc-ai/xgrammar` `v0.2.8` (`97787376faee5ed8466cfad57c99855e4ce2f6aa`, submodule `dlpack` `bbd2f4d32427e548797929af08cfe2a9cbb3cf12`), `libjpeg-turbo` `3.1.4.1`, and `libwebp` `1.6.0`.
+- The build pins the Arch Linux base by digest, official Zig `0.17.0` (`x86_64-linux`) by SHA-256, `ashhart/TensorFold` `v1.5.0` (`639320983c420aee853bdbc6d139e73675a6d1f4`), `mlc-ai/xgrammar` `v0.2.8` (`97787376faee5ed8466cfad57c99855e4ce2f6aa`, submodule `dlpack` `bbd2f4d32427e548797929af08cfe2a9cbb3cf12`), `libjpeg-turbo` `3.1.4.1`, and `libwebp` `1.6.0`. Arch packages come from the mirrors at build time. The hardware tests used ROCm 10.2. Check `/opt/tensorfold/LICENSES/arch/PACKAGES.txt` in the published image for the actual package versions.
 - **Single-GPU stripped binary**: Built via `zig build -Dgpu=gfx1151 -Dcpu=x86_64_v3 -Doptimize=fast -Dstrip=true -Dversion=1.5.0 -Dhipcc=/opt/rocm/bin/hipcc -Dhip-include=/opt/rocm/include -Dhip-device-lib=/opt/rocm/amdgcn/bitcode`. Only `gfx1151` `.hsaco` code objects are embedded in `/opt/tensorfold/bin/tensorfold-native`, and TensorFold's HIP runtime (`zig/src/hip/policy.zig`) automatically enables the RDNA 3.5 single-GPU default (`prefill_step = 4096`).
 - **Structured output & vision codecs**: `libtfgrammar.so` is built in the separate non-`-Dgpu` step (`zig build grammar -Dxgrammar=/src/xgrammar`) and installed alongside `libturbojpeg.so.0` and `libwebpdecoder.so.3` in `/opt/tensorfold/lib/` (`../lib` relative to the executable, matching `zig/src/platform/optional_libraries.zig`).
-- **Self-contained ROCm runtime on `scratch`**: The final image stages only the exact runtime closure onto `FROM scratch`: `libamdhip64.so`, `libhsa-runtime64.so`, `libamd_comgr.so`, `libhiprtc.so`, `librocblas.so`, `libhipblaslt.so`, `libMIOpen.so`, `rocm-device-libs` bitcode, and `gfx1151`-filtered `rocblas/library`, `hipblaslt/library/gfx1151`, and `miopen/db` files. Hosts do **not** need `hip-runtime-amd` or any ROCm userspace installed — only the Linux kernel `amdgpu`/`amdkfd` driver (`/dev/kfd` and `/dev/dri/renderD*`).
-- **Runtime environment & licenses**: Bakes `TENSORFOLD_MEMORY_RESERVE_GIB=9`, `TENSORFOLD_NO_UPDATE_CHECK=1`, `HF_HUB_OFFLINE=1`, `HOME=/tmp`, `TMPDIR=/tmp`, `XDG_CACHE_HOME=/tmp/cache`, and MIOpen cache paths under `/tmp`. Dynamically collects license notices for every staged Arch package via `pacman -Qoq` (with `PACKAGES.txt` manifest) plus `/usr/share/licenses/spdx/` alongside TensorFold, xgrammar, dlpack, libjpeg-turbo, and libwebp notices under `/opt/tensorfold/LICENSES/`.
+- **Self-contained ROCm runtime on `scratch`**: The final image stages the selected runtime files onto `FROM scratch`: `libamdhip64.so`, `libhsa-runtime64.so`, `libamd_comgr.so`, `libhiprtc.so`, `librocblas.so`, `libhipblaslt.so`, `libMIOpen.so`, `rocm-device-libs` bitcode, and `gfx1151`-filtered `rocblas/library`, `hipblaslt/library/gfx1151`, and `miopen/db` files. Hosts do **not** need `hip-runtime-amd` or any ROCm userspace installed — only the Linux kernel `amdgpu`/`amdkfd` driver (`/dev/kfd` and `/dev/dri/renderD*`).
+- **Runtime environment & licenses**: Bakes `TENSORFOLD_MEMORY_RESERVE_GIB=9`, `TENSORFOLD_NO_UPDATE_CHECK=1`, `HF_HUB_OFFLINE=1`, `HOME=/tmp`, `TMPDIR=/tmp`, `XDG_CACHE_HOME=/tmp/cache`, and MIOpen cache paths under `/tmp`. Uses `pacman -Qoq` to list staged Arch packages in `PACKAGES.txt` and copies their available license directories plus `/usr/share/licenses/spdx/` alongside TensorFold, xgrammar, dlpack, libjpeg-turbo, and libwebp notices under `/opt/tensorfold/LICENSES/`.
 
 ---
 
@@ -58,7 +58,7 @@ Inside the container, TensorFold's HIP admission planner (`zig/src/hip/admission
 
 ## 3. Security Contract
 
-`tensorfold-hip` conforms strictly to the [local model engine contract](engine.md):
+PR 2 must enforce the [local model engine contract](engine.md) when it activates this image. The image alone does not configure Podman or authentication.
 
 | Control | Enforcement |
 | --- | --- |
@@ -99,13 +99,13 @@ From `zig/src/native/hip.zig` in `ashhart/TensorFold@v1.5.0` (`63932098`) and li
 
 ## 5. PR 2 Activation Templates
 
-After PR 1 merges and `.github/workflows/images.yml` publishes `ghcr.io/omacom/omarchy-local-ai/tensorfold-hip@sha256:<DIGEST>`, PR 2 activates the runtime, review, recipes, and hardware measurements together. Replace `<DIGEST>` and `<DIGEST12>` (first 12 hex characters of the digest) with the published manifest digest.
+After PR 1 merges and `.github/workflows/images.yml` publishes `ghcr.io/omacom/omarchy-local-ai/tensorfold-hip@sha256:<DIGEST>`, PR 2 activates the runtime, review, recipes, and hardware measurements together. Treat the variant memory figures below as estimates until measured on the published image. Use the image’s `rocm-core` version for `<ROCM_VERSION>`, the published manifest digest for `<DIGEST>` and its first 12 hex characters for `<DIGEST12>`.
 
 ### 5.1 `runtimes/tensorfold-hip.toml`
 
 ```toml
 # TensorFold's native AMD HIP server (tensorfold-native), built from pinned upstream source (1.5.0)
-# for gfx1151 (Strix Halo / Gorgon Halo) with bundled ROCm 10.2 runtime libraries, libtfgrammar,
+# for gfx1151 (Strix Halo / Gorgon Halo) with bundled ROCm <ROCM_VERSION> runtime libraries, libtfgrammar,
 # libturbojpeg and libwebpdecoder. Runs without host ROCm userspace; requires only /dev/kfd and
 # /dev/dri/renderD*. Published by Omacom from images/tensorfold-hip.
 image = "ghcr.io/omacom/omarchy-local-ai/tensorfold-hip@sha256:<DIGEST>"
@@ -150,10 +150,10 @@ top_k = { arg = "--top-k" }
 
 ```toml
 image = "ghcr.io/omacom/omarchy-local-ai/tensorfold-hip@sha256:<DIGEST>"
-publisher = "Omacom (built and published by .github/workflows/images.yml from images/tensorfold-hip as tensorfold-hip:1.5.0-<RUN>: TensorFold v1.5.0 built from source for gfx1151 with Zig 0.17.0 and Arch ROCm 10.2 runtime closure)"
+publisher = "Omacom (built and published by .github/workflows/images.yml from images/tensorfold-hip as tensorfold-hip:1.5.0-<RUN>: TensorFold v1.5.0 built from source for gfx1151 with Zig 0.17.0 and Arch ROCm <ROCM_VERSION> runtime closure)"
 reviewer = "<REVIEWER>"
 date = "<YYYY-MM-DD>"
-version = "TensorFold 1.5.0 (63932098), native HIP build (-Dgpu=gfx1151 -Dcpu=x86_64_v3) with xgrammar v0.2.8, libjpeg-turbo 3.1.4.1, libwebp 1.6.0, and Arch ROCm 10.2 runtime libraries"
+version = "TensorFold 1.5.0 (63932098), native HIP build (-Dgpu=gfx1151 -Dcpu=x86_64_v3) with xgrammar v0.2.8, libjpeg-turbo 3.1.4.1, libwebp 1.6.0, and Arch ROCm <ROCM_VERSION> runtime libraries"
 source = "open"
 license_url = "https://raw.githubusercontent.com/ashhart/TensorFold/639320983c420aee853bdbc6d139e73675a6d1f4/LICENSE"
 license_sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
