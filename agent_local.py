@@ -7224,6 +7224,8 @@ PROBE_TIMEOUT = 2
 PROBE_MAX_MODELS = 64
 # What agents are told a server's context is when it doesn't say.
 EXTERNAL_DEFAULT_CTX = 32768
+# No text model of Omarchy's own runs with less: an agent's tools and instructions can fill 8K alone.
+AGENT_CTX = 32768
 # Images travel inside a request, so it can be large, but it's held whole to be rewritten.
 EXTERNAL_BODY_MAX = 64 << 20
 EXTERNAL_HEADERS = ("accept", "content-type", "user-agent")
@@ -7653,6 +7655,13 @@ def served_models(server, listing, key=None, only=None, first=()):
     native = {row["name"]: row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str)} if isinstance(rows, list) else {}
   props = _dict(ask_server(server, "/props", key)[1]) if runtime == "llama-cpp" else {}
   room = _dict(ask_server(server, "/api/extra/true_max_context_length", key)[1]).get("value") if runtime == "koboldcpp" else None
+  if runtime == "sglang":
+    # It lists the model's own context, and refuses what doesn't fit the memory it got. One that
+    # doesn't tell that is taken at its list's word.
+    status, info = ask_server(server, "/server_info", key)
+    if status in (404, 405):
+      status, info = ask_server(server, "/get_server_info", key)
+    room = _dict(info).get("max_req_len") if status == 200 else None
   models = []
   ends = time.monotonic() + 3 * PROBE_TIMEOUT
   if only is not None:
@@ -8066,6 +8075,11 @@ def cmd_add(argv):
   note_added({rid: True, **({other: served(old) for other, old in others.items()} if key else {})})
   write_status(load_catalog(), machine_profile())
   say(f"Added {record['name']} as {rid}\nShare it with your other machines: omarchy models share {rid}")
+  where = runtime_name(record["runtime"]) if record["runtime"] in RUNTIMES else "its server"
+  if not record.get("ctx"):
+    say(f"Its context isn't known, and an agent can fill a small one before it answers\nMake sure it's {AGENT_CTX} tokens or more in {where}")
+  elif record["ctx"] < AGENT_CTX:
+    say(f"Its context is {record['ctx']} tokens, which an agent can fill before it answers\nGive it {AGENT_CTX} or more in {where}")
   return 0
 
 

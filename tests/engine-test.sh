@@ -3827,6 +3827,33 @@ def external_model_tests():
     check("peers see the new capabilities", shared["input"] == ["text", "image"] and shared["max_tokens"] == 2048 and shared["reasoning_efforts"] == ["low"])
   FakeRuntime.details = {}
 
+  # SGLang lists the model's context, and takes no more than what its memory holds.
+  for told in ("/server_info", "/get_server_info"):
+    with patch.object(a, "ask_server", side_effect=lambda server, path, *rest, **kw: (200, {"max_req_len": 3562}) if path == told else (404, None)):
+      check(f"SGLang's context is what it accepts ({told})", [row["ctx"] for row in a.served_models({**servers[0], "runtime": "sglang"}, [{"id": "Org/Chat-Model", "max_model_len": 16384}])] == [3562])
+  asked = []
+  with patch.object(a, "ask_server", side_effect=lambda server, path, *rest, **kw: asked.append(path) or (503, {"max_req_len": 9})):
+    check("one that doesn't answer is asked once, and taken at its list's word", [row["ctx"] for row in a.served_models({**servers[0], "runtime": "sglang"}, [{"id": "Org/Chat-Model", "max_model_len": 16384}])] == [16384] and asked == ["/server_info"])
+  # LM Studio and Ollama load models with 4K or 8K unless told otherwise.
+  a.cmd_remove([rid])
+  FakeRuntime.details = {"max_model_len": 8192}
+  a.discover()
+  a.say.reset_mock()
+  a.cmd_add([rid])
+  check("a context an agent fills by itself is mentioned", "Its context is 8192" in str(a.say.mock_calls) and "in vLLM" in str(a.say.mock_calls))
+  a.cmd_remove([rid])
+  FakeRuntime.details = {"max_model_len": None}
+  a.discover()
+  a.say.reset_mock()
+  a.cmd_add([rid])
+  check("so is one the server doesn't tell", "Its context isn't known" in str(a.say.mock_calls))
+  a.cmd_remove([rid])
+  FakeRuntime.details = {}
+  a.discover()
+  a.say.reset_mock()
+  a.cmd_add([rid])
+  check("a larger one isn't", "Its context" not in str(a.say.mock_calls))
+
   # Its server goes, and one like it turns up elsewhere: that one is only offered.
   moved = serve_external(FakeRuntime)
   chat_server.shutdown()
