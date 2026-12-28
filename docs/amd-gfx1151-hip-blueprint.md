@@ -275,103 +275,14 @@ args = ["--max-tokens", "65536"]
 
 > **Note on `Qwen3.8-27B`**: Although `qwen3_5` dense kernels are supported in TensorFold `v1.5.0` HIP, `recipes/qwen3.8-27b-tensorfold.toml` is already marked `retired = true` in the existing catalog (superseded by Qwen4 35B-A3B), so no new `Qwen3.8-27B` HIP recipe needs to be added in PR 2.
 
-### 5.4 Forward-Ready Templates (Pending Upstream TensorFold HIP Families)
+### 5.4 Pending Upstream TensorFold HIP Families (Deferred Recipes)
 
-Parallel upstream TensorFold HIP PR work is underway for these families. Once upstream `ashhart/TensorFold` registers them in `zig/src/native/hip.zig`, bump `TF_VERSION` / `COMMIT` in `images/tensorfold-hip/Containerfile`, republish the image digest, and fill in the exact pinned checkpoint revisions and measured peaks:
+Recipe TOMLs for **Muse Glimmer 1.5 30B** and **DeepSeek V4.1 Flash** are intentionally deferred until upstream `ashhart/TensorFold` registers those families in `zig/src/native/hip.zig` and real `tools/bench` memory/throughput measurements are captured on `gfx1151`. Once upstream support lands:
 
-#### `recipes/muse-glimmer-1.5-30b-tensorfold-hip.toml` *(forward template)*
-
-```toml
-name = "Muse Glimmer 1.5 30B"
-runtime = "tensorfold-hip"
-vendor = "meta"
-architecture = "dense"
-# Update to ["text", "image"] and add --vision only once upstream HIP registers vision support.
-input = ["text"]
-reasoning_efforts = ["low", "medium", "high", "xhigh"]
-
-[[hardware]]
-gpu = "amd-strix-halo"
-measured = "measurements/muse-glimmer-1.5-30b-tensorfold-hip-strix-halo.toml"
-
-[[artifacts]]
-repo = "<UPSTREAM_MUSE_1_5_TENSORFOLD_REPO>"
-revision = "<40_HEX_COMMIT>"
-license = "apache-2.0"
-files = ["*.safetensors", "*.json", "chat_template.jinja"]
-dest = "target"
-model = "."
-
-[[artifacts]]
-repo = "<UPSTREAM_MUSE_1_5_DFLASH2_REPO>"
-revision = "<40_HEX_COMMIT>"
-license = "apache-2.0"
-files = ["*.safetensors", "config.json"]
-dest = "drafter"
-draft = "."
-
-# Expected 64 GB+ budget: ~24–30 GiB at 262K context (hybrid attention keeps KV compact).
-[[variant]]
-ctx = 262144
-peak_ram_gib = 30
-peak_gpu_gib = 28
-args = ["--parallel", "1", "--prompt-cache-gib", "8"]
-
-# Expected 32 GB budget: 131K context.
-[[variant]]
-ctx = 131072
-peak_ram_gib = 23
-peak_gpu_gib = 21
-args = ["--parallel", "1", "--prompt-cache-gib", "2"]
-
-[sampling]
-temperature = 1.0
-top_p = 0.95
-top_k = 64
-
-[server]
-args = ["--max-tokens", "65536"]
-```
-
-#### `recipes/deepseek-v4.1-flash-tensorfold-hip.toml` *(forward template — 192 GB Gorgon Halo)*
-
-```toml
-name = "DeepSeek V4.1 Flash"
-runtime = "tensorfold-hip"
-vendor = "deepseek"
-architecture = "moe"
-experimental = true
-# Update to ["text", "image"] and add --vision only once upstream HIP registers vision support.
-input = ["text"]
-
-[[hardware]]
-gpu = "amd-strix-halo"
-measured = "measurements/deepseek-v4.1-flash-tensorfold-hip-strix-halo.toml"
-
-# Fits 192 GB Gorgon Halo (~176.6 GiB desktop GTT ceiling / ~178.6 GiB Tiny ceiling) when Engram
-# tables remain mmap'd from SSD and active weights fit within ~165 GiB.
-[[artifacts]]
-repo = "<UPSTREAM_DEEPSEEK_V4_1_FLASH_TENSORFOLD_REPO>"
-revision = "<40_HEX_COMMIT>"
-license = "mit"
-files = ["*.safetensors", "*.json", "chat_template.jinja"]
-dest = "target"
-model = "."
-
-[[variant]]
-ctx = 1048576
-peak_ram_gib = 167
-peak_gpu_gib = 166
-args = ["--parallel", "1", "--prompt-cache-gib", "4"]
-
-[sampling]
-temperature = 1.0
-top_p = 1.0
-top_k = 0
-
-[server]
-args = ["--max-tokens", "65536"]
-```
+1. Bump `TF_VERSION` and `COMMIT` in `images/tensorfold-hip/Containerfile` and publish the new digest.
+2. Author each recipe with pinned 40-hex Hugging Face revisions, measured `peak_ram_gib` / `peak_gpu_gib` variants, and the Section 6 verification checklist:
+   - **Muse Glimmer 1.5 30B** (`muse_glimmer`): target `64 GB+` (`262K`) and `32 GB` (`131K`) classes once HIP forward + DFlash2 drafting are verified.
+   - **DeepSeek V4.1 Flash** (`deepseek_v41`): target `192 GB` Gorgon Halo (`experimental = true`, SSD-mmap'd Engram tables within the ~176.6 GiB GTT ceiling) once HIP kernels and single-node EXL3/TFQ residency are verified.
 
 ---
 
