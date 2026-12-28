@@ -3772,6 +3772,9 @@ def external_model_tests():
   raises("starting one says who runs it", lambda: a.resolve_model(rid), "is run by vLLM in the chat container")
   for command in ("use", "logs"):
     raises(f"{command} says who runs an added model", lambda: a.COMMANDS[command]([rid]), "is run by vLLM in the chat container")
+  FakeRuntime.chat = 404
+  raises("agent launch says when a server takes no chats", lambda: a.overlay_target(rid), "doesn't take chat completions")
+  FakeRuntime.chat = 400
   FakeRuntime.status = 503
   raises("agent launch explains a server may still be loading", lambda: a.overlay_target(rid), "still loading")
   FakeRuntime.status = 200
@@ -3901,6 +3904,11 @@ def external_model_tests():
   FakeRuntime.chat = 503
   with patch.object(a.sys, "stdin", io.StringIO("guarded\n")):
     raises("nor with one the chat hasn't let in yet", lambda: a.cmd_add([rid]), "doesn't answer")
+  # Listing models isn't serving chats: some only take another API.
+  FakeRuntime.key, FakeRuntime.chat = "", 404
+  check("a server without a chat route isn't offered", a.discover()[0]["models"] == {})
+  raises("nor added by its address", lambda: a.cmd_add([a.server_url(servers[0])]), "doesn't take chat completions")
+  FakeRuntime.key = "guarded"
   FakeRuntime.chat, FakeRuntime.extra = 400, [{"id": "Org/Second"}]
   a.discover()
   with patch.object(a.sys, "stdin", io.StringIO("guarded\n")):

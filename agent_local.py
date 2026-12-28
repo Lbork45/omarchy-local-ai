@@ -7693,19 +7693,22 @@ def served_models(server, listing, key=None, only=None, first=()):
 
 
 def chat_state(server, key=None):
-  """Whether a server that lists its models takes a chat: up, needs_key or pending. Some list them
-  to anyone and only guard the chat, as KoboldCpp does. What's sent isn't JSON, so a server that
-  lets it in has nothing to run. A key counts only once it has been let in."""
+  """Whether a server that lists its models takes a chat: up, needs_key, pending, or no_chat when
+  it has no such route. Some list them to anyone and only guard the chat, as KoboldCpp does. What's
+  sent isn't JSON, so a server that lets it in has nothing to run. A key counts only once it has
+  been let in."""
   status = ask_server(server, "/v1/chat/completions", key, raw="[")[0]
   if status in (401, 403):
     return "needs_key"
+  if status in (404, 405, 501):
+    return "no_chat"
   return "pending" if status in (502, 503) or (key and status == 0) else "up"
 
 
 def probe_server(server, key=None, only=None, first=()):
   """(state, models) of one server: up with its models, needs_key (with its models where it lists
-  them all the same), pending while it holds the port but doesn't answer yet, or none when it
-  serves nothing for agents."""
+  them all the same), pending while it holds the port but doesn't answer yet, or none or no_chat
+  when it serves nothing for agents."""
   status, listing = ask_server(server, "/v1/models", key)
   if status in (401, 403):
     return "needs_key", []
@@ -7720,7 +7723,7 @@ def probe_server(server, key=None, only=None, first=()):
   try:
     models = served_models(server, rows, key, only, first)
     state = chat_state(server, key) if models else "up"
-    return state, [] if state == "pending" else models
+    return state, [] if state in ("pending", "no_chat") else models
   except (TypeError, ValueError, AttributeError, KeyError, RecursionError):
     # One server's nonsense is that server's: the others are still found.
     return "none", []
@@ -8024,6 +8027,8 @@ def cmd_add(argv):
       raise LocalError(f"{runtime_name(server['runtime'])} refused the key")
   if state == "pending":
     raise LocalError(f"{server_url(server)} doesn't answer\nTry again once its model has loaded")
+  if state == "no_chat":
+    raise LocalError(f"{server_url(server)} doesn't take chat completions, which agents need")
   if not models:
     raise LocalError(f"{server_url(server)} doesn't serve {args.model}" if args.model else f"{server_url(server)} lists no model agents can use")
   if len(models) > 1:
@@ -9532,6 +9537,8 @@ def overlay_target(rid=None):
       raise LocalError(f"The server needs a valid key\nEnter it again with: omarchy models add {target}")
     if state == "pending":
       raise LocalError(f"{record.get('name') or rid} isn't running or is still loading\nCheck {runtime_name(record.get('runtime'))} and try again")
+    if state == "no_chat":
+      raise LocalError(f"{server_url(record)} doesn't take chat completions, which agents need")
     if not models:
       raise LocalError(f"{server_url(record)} doesn't serve {record['model']}")
     ensure_local_proxy()
